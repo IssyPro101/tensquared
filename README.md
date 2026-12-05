@@ -15,7 +15,7 @@ Everything trains on a Mac: MuJoCo for simulation, ACT (about 8M parameters) for
 Needs Python 3.12, Node 20+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/IssyPro101/wren.git
+git clone --recurse-submodules https://github.com/IssyPro101/wren.git   # or later: git submodule update --init
 cd wren
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
@@ -48,9 +48,10 @@ generates (tasks, demos, models, videos, conversations) goes in `workspace/`, wh
 |---|---|
 | Scene | `scene.json`: objects, fixtures (bins, target pads), colours, spawn ranges. Claude can rebuild it from a photo. |
 | Teacher | `teacher.py` solves the task from exact object positions. It's reactive, so it can also say what the student should have done from any state. |
-| Demos | Successful teacher runs, saved as two camera images + joint state + action per step. |
-| Train | ACT maps images + joints + the instruction to a chunk of future actions. |
+| Demos | Successful teacher runs, saved as two camera images + joint state + action per step. Tasks with variables are recorded paired: each start state once per value (same scene, every colour), so only the instruction tells the demos apart. |
+| Train | ACT maps images + joints + the instruction (one token per word) to a chunk of future actions. |
 | Evaluate | 30 fixed held-out start states; every failure gets a reason (missed, dropped, released outside the bin…). |
+| Diagnose | Same start state × every instruction: does the student go for the named object? And open-loop action error on training vs unseen start states, to spot memorising. |
 | DAgger | The student drives, the teacher labels each step, and those episodes join the data. Retrain, evaluate again. |
 | Skill | When the student is good enough, it goes in the library with its instructions. |
 
@@ -72,6 +73,7 @@ From the terminal:
 | **Claude Sonnet 5.5** (Anthropic API, optional) | A cheaper, faster choice for the same agent, picked from the prompt box. | Anthropic's API |
 | **ACT** (Action Chunking with Transformers) | The student policy: camera images + joint angles + the instruction in, a chunk of future joint targets out. About 8M parameters, trained from scratch in PyTorch with a small convolutional image encoder (no pretrained weights). | This Mac (Apple GPU via MPS, or CPU) |
 | **π0.5** (Physical Intelligence, via openpi) | Optional replacement for ACT, connected through the same policy interface. Untested. See [docs/pi05.md](docs/pi05.md). | A separate machine with an NVIDIA GPU |
+| **RL LLM controller** (Qwen2.5 fine-tuned with GRPO, from `external/RL_training_SO101`) | A different kind of skill: a text LLM that calls `move_to` / `open_gripper` / `close_gripper` from object positions. Runs in Wren's simulator as the `llm_tools` policy; sim only (it has no perception). See [docs/llm_controller.md](docs/llm_controller.md). | Trained on a CUDA cluster; served from a GPU box, or run locally with transformers |
 | **Claude Code** | Writing this codebase. | Development only; not needed to run Wren |
 
 The agent calls Claude through the official `anthropic` Python SDK with streaming, tool use,
@@ -87,6 +89,7 @@ written to disk.
 | `stack_cubes` | stack the red cube on the blue cube | |
 | `push_to_target` | push the green block onto the target | Non-prehensile |
 | `sort_cubes` | put the {color} cube in the bin | One model, three instructions |
+| `place_on_target` | place the red cube on the green target | Matches the RL LLM controller's `place` task; uses the `llm_tools` policy |
 
 New tasks start from a template (`create_task`), and the agent edits the scene, goal and teacher.
 
@@ -108,7 +111,7 @@ wren/
   sim/goals.py         success checks and failure reasons
   sim/teach.py         building blocks for teachers (pick, place_in, stack_on, push_to…)
   default_tasks/       built-in tasks (copied into workspace/tasks/ on first use)
-  policies/            policy interface, ACT, π0.5 adapter
+  policies/            policy interface, ACT, π0.5 adapter, RL LLM controller bridge (llm_tools.py)
   pipeline.py          demos, train, evaluate, DAgger, sim loop
   skills.py            skill library
   missions.py          chaining skills, with a Claude planner
@@ -116,9 +119,10 @@ wren/
   hardware/            SO-101 driver, calibration, cameras, real-robot jobs
   jobs.py, server.py   background jobs and the dashboard API
   cli.py               command line; the dashboard runs every job through it
+external/RL_training_SO101/   git submodule: GRPO training of the LLM controller (runs on a CUDA cluster)
 web/                   React dashboard
 workspace/             everything generated: tasks, episodes, checkpoints, videos, sessions
-tests/                 agent loop (scripted fake Claude) and servo-bus tests
+tests/                 agent loop (scripted fake Claude), servo-bus and LLM-controller bridge tests
 ```
 
 ## Limits

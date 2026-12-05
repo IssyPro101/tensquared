@@ -12,6 +12,8 @@ the full tour; this file is what you need to work on the code.
 cd web && npm run build                          # rebuild the dashboard after editing web/src
 .venv/bin/python tests/test_agent.py             # agent loop against a scripted fake Claude
 .venv/bin/python tests/test_hardware.py          # SO-101 driver against a fake servo bus
+.venv/bin/python tests/test_llm_tools.py         # RL LLM controller bridge against a fake OpenAI server
+.venv/bin/python -m wren.cli diagnose --task sort_cubes --n 8   # same state x every instruction; seen vs unseen error
 .venv/bin/python -m wren.cli --help              # every pipeline stage as a command
 .venv/bin/python -m wren.cli teacher-check --task pick_cube --n 10
 .venv/bin/python -m wren.cli loop --task sort_cubes --rounds 2
@@ -38,6 +40,10 @@ Long jobs (demos, training, loops) take 10 to 30 minutes on an M1 Pro: run them 
   SDK: streaming, adaptive thinking, eager tool input streaming with manual validation in
   `wren/agent.py`.
 - Docs and code don't cite or link papers or articles.
+- `external/RL_training_SO101` is a git submodule (`git submodule update --init`): GRPO training of a
+  text LLM controller, run on a CUDA cluster with its own pinned deps. Wren only imports its
+  `so101_rl/prompts.py`; `wren/policies/llm_tools.py` runs the model as the `llm_tools` policy in sim
+  only (it reads privileged object positions via `pipeline.policy_obs`). See docs/llm_controller.md.
 
 ## Current state (2026-12-05)
 

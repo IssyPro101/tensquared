@@ -2,11 +2,13 @@
 
 Camera images -> small CNN -> feature tokens ┐
 Robot state   -> linear  -> 1 token          │
-Instruction   -> word embeddings -> 1 token  ├-> transformer encoder -> transformer decoder
+Instruction   -> one token per word         ├-> transformer encoder -> transformer decoder
 Style latent z (CVAE)    -> 1 token          ┘   (chunk_size learned queries) -> action chunk
 
-The instruction token lets one policy do several related things ("put the red cube in
+The instruction tokens let one policy do several related things ("put the red cube in
 the bin", "put the blue cube in the bin"); the vocabulary is built from the training data.
+Each word is its own token (word embedding + position), so attention can pick out the one
+word that matters instead of seeing it diluted in an average.
 
 During training a CVAE encoder reads the true action chunk and produces z; at test
 time z = 0. At run time we predict a chunk every step and blend the overlapping
@@ -27,6 +29,9 @@ import torch.nn.functional as F
 
 from .. import data as data_mod
 from .base import Emit, Policy, PolicyBackend
+
+
+WORDS = 16      # instruction length in words (longer ones are cut)
 
 
 def pick_device() -> torch.device:
@@ -76,7 +81,13 @@ class ACT(nn.Module):
         self.state_in = nn.Linear(state_dim, H)
         self.latent_in = nn.Linear(self.latent, H)
         self.instr_embed = nn.Embedding(max(cfg.get("vocab_size", 1), 1) + 1, H, padding_idx=0)
-        self.extra_pos = nn.Parameter(torch.zeros(3, H))
+        # "tokens": one encoder token per word. "mean": one averaged token (checkpoints from before).
+        self.instr_mode = cfg.get("instr_mode", "mean")
+        if self.instr_mode == "tokens":
+            self.extra_pos = nn.Parameter(torch.zeros(2, H))
+            self.word_pos = nn.Parameter(torch.randn(WORDS, H) * 0.02)
+        else:
+            self.extra_pos = nn.Parameter(torch.zeros(3, H))
 
         enc_layer = lambda: nn.TransformerEncoderLayer(H, cfg["heads"], cfg["ff"], cfg["dropout"], batch_first=True, norm_first=True)
         self.encoder = nn.TransformerEncoder(enc_layer(), cfg["enc_layers"], enable_nested_tensor=False)
@@ -121,12 +132,21 @@ class ACT(nn.Module):
             mu = logvar = None
             z = torch.zeros(B, self.latent, device=state.device)
 
-        instr = self._instr(words)
-        extra = torch.stack([self.latent_in(z), self.state_in(state), instr], dim=1) + self.extra_pos
-        memory = self.encoder(torch.cat([extra, self._image_tokens(images)], dim=1))
-        out = self.decoder(self.queries.expand(B, -1, -1), memory)
+        img = self._image_tokens(images)
+        if self.instr_mode == "tokens":
+            extra = torch.stack([self.latent_in(z), self.state_in(state)], dim=1) + self.extra_pos
+            W = words.shape[1]
+            wtok = self.instr_embed(words) + self.word_pos[:W]
+            pad = torch.zeros(B, extra.shape[1] + W + img.shape[1], dtype=torch.bool, device=state.device)
+            pad[:, extra.shape[1]:extra.shape[1] + W] = words == 0
+            seq = torch.cat([extra, wtok, img], dim=1)
+            memory = self.encoder(seq, src_key_padding_mask=pad)
+            out = self.decoder(self.queries.expand(B, -1, -1), memory, memory_key_padding_mask=pad)
+        else:
+            extra = torch.stack([self.latent_in(z), self.state_in(state), self._instr(words)], dim=1) + self.extra_pos
+            memory = self.encoder(torch.cat([extra, img], dim=1))
+            out = self.decoder(self.queries.expand(B, -1, -1), memory)
         return self.action_out(out), mu, logvar
-
 
     def _instr(self, words: torch.Tensor) -> torch.Tensor:
         emb = self.instr_embed(words)                              # (B, W, H)
@@ -138,7 +158,7 @@ def tokenize(text: str) -> list[str]:
     return [w for w in "".join(c.lower() if c.isalnum() else " " for c in text).split() if w]
 
 
-def encode(text: str, vocab: dict[str, int], width: int = 16) -> np.ndarray:
+def encode(text: str, vocab: dict[str, int], width: int = WORDS) -> np.ndarray:
     ids = [vocab[w] for w in tokenize(text) if w in vocab][:width]
     return np.array(ids + [0] * (width - len(ids)), dtype=np.int64)
 
@@ -208,7 +228,7 @@ class ACTBackend(PolicyBackend):
     def default_config(self) -> dict[str, Any]:
         return {"steps": 4000, "batch_size": 48, "lr": 1e-4, "weight_decay": 1e-4, "chunk_size": 20,
                 "hidden": 256, "heads": 8, "ff": 1024, "enc_layers": 3, "dec_layers": 3, "vae_layers": 2,
-                "latent_dim": 32, "dropout": 0.1, "kl_weight": 10.0, "ensemble_m": 0.05}
+                "latent_dim": 32, "dropout": 0.1, "kl_weight": 10.0, "ensemble_m": 0.05, "instr_mode": "tokens"}
 
     def train(self, task, episodes, out_dir, config, init_from, emit, should_stop):
         cfg = {**self.default_config(), **config}
@@ -222,7 +242,7 @@ class ACTBackend(PolicyBackend):
         model = ACT(state_dim, action_dim, len(cams), cfg).to(device)
         if init_from and (init_from / "model.pt").exists():
             ck = torch.load(init_from / "model.pt", map_location=device, weights_only=False)
-            same = all(ck["config"].get(k) == cfg[k] for k in ("hidden", "chunk_size", "vocab"))
+            same = all(ck["config"].get(k) == cfg[k] for k in ("hidden", "chunk_size", "vocab", "instr_mode"))
             if same and ck["state_dim"] == state_dim and ck["action_dim"] == action_dim:
                 model.load_state_dict(ck["model"])
                 emit({"type": "log", "msg": f"Fine-tuning from {init_from.name}"})
@@ -299,14 +319,19 @@ class ACTPolicy(Policy):
         self.history: list[tuple[int, np.ndarray]] = []   # (start step, chunk of actions)
 
     @torch.no_grad()
-    def act(self, obs):
+    def predict_chunk(self, obs) -> np.ndarray:
+        """The raw action chunk for one observation (no ensembling, no state change)."""
         s = self.stats
         imgs = np.stack([obs["images"][c] for c in self.cams])[None]
         imgs = torch.from_numpy(imgs).to(self.device).permute(0, 1, 4, 2, 3).float() / 255.0
         st = torch.from_numpy(((obs["state"] - s["state_mean"]) / s["state_std"])[None]).float().to(self.device)
         words = torch.from_numpy(encode(obs.get("instruction", ""), self.vocab)[None]).to(self.device)
         pred, _, _ = self.model(imgs, st, words)
-        chunk = pred[0].cpu().numpy() * s["action_std"] + s["action_mean"]
+        return pred[0].cpu().numpy() * s["action_std"] + s["action_mean"]
+
+    @torch.no_grad()
+    def act(self, obs):
+        chunk = self.predict_chunk(obs)
         self.history.append((self.t, chunk))
         self.history = [(t0, c) for t0, c in self.history if self.t - t0 < self.chunk]
         preds = np.stack([c[self.t - t0] for t0, c in self.history])     # oldest first

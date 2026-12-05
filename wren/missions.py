@@ -133,7 +133,7 @@ class Mission:
             t0 = time.time()
             obs = self._observe()
             obs["instruction"] = instruction
-            self._act(policy.act(obs))
+            self._act(policy.act(pipeline.policy_obs(policy, obs, self.env.privileged() if self.env else None)))
             self._tick(t, instruction)
             if checkable:
                 held = held + 1 if goals.satisfied(self.env.privileged(), goal) else 0

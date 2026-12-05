@@ -51,8 +51,11 @@ SYSTEM = """You are Wren, an agent that teaches a robot arm new skills. You buil
    render_scene to check it looks right.
 2. Make the teacher reliable: check_teacher; on failures use inspect_episode to see what happened, fix
    teacher.py with write_teacher, re-check. Aim for >= 95% before recording demos.
-3. record_demos (60-150 episodes; more for harder or language-conditioned tasks), train_student,
-   evaluate_student.
+3. record_demos (60-150 episodes; about 300 for language-conditioned tasks, which are recorded paired:
+   each start state once per variable value, so only the instruction tells the demos apart),
+   train_student (from_scratch with more steps when the dataset changed a lot), evaluate_student.
+   For language-conditioned tasks, diagnose_student before DAgger: the student must go for the named
+   object from the same start state, and open-loop error on unseen states should be close to seen ones.
 4. Improve: read failure reasons and the per-instruction breakdown; run_dagger (the teacher labels the
    states the student reaches), retrain (fine-tunes the latest version), re-evaluate. If failures point
    at the scene or teacher, fix those instead. Stop when good enough or progress stalls.
@@ -136,6 +139,11 @@ TOOLS = [
     _tool("evaluate_student", "Evaluate a student version (default: latest) on held-out start states.",
           {"task": T, "episodes": {"type": "integer", "minimum": 1, "maximum": 100}, "version": {"type": "integer"}},
           ["task", "episodes"]),
+    _tool("diagnose_student", "Check a student version (default: latest): from the same held-out start state, run every "
+                              "instruction and report which object it went for; and compare open-loop action error on "
+                              "training demos vs unseen start states (a big gap = memorising).",
+          {"task": T, "states": {"type": "integer", "minimum": 1, "maximum": 30}, "version": {"type": "integer"}},
+          ["task"]),
     _tool("run_dagger", "Run the latest student; the teacher labels every state it visits. Adds those episodes to the dataset.",
           {"task": T, "episodes": {"type": "integer", "minimum": 1, "maximum": 200},
            "beta": {"type": "number", "minimum": 0, "maximum": 1, "description": "Chance per step the teacher acts instead (default 0.2)"}},
@@ -337,7 +345,7 @@ class Tools:
         if controller == "student":
             _, _, policy = pipeline.load_policy(task, version)
             policy.reset()
-            act = lambda o, s: policy.act(o)
+            act = lambda o, s: policy.act(pipeline.policy_obs(policy, o, s))
         else:
             teacher.reset()
             act = lambda o, s: teacher.act(s)
@@ -400,6 +408,10 @@ class Tools:
         vids = sorted(p.name for p in d.glob("*.mp4")) if d.exists() else []
         self.emit({"type": "agent", "kind": "videos", "urls": [f"/files/runs/{task}/v{res['version']}/videos/{v}" for v in vids[:4]]})
         return json.dumps(res, indent=1)
+
+    def diagnose_student(self, task: str, states: int = 8, version: int | None = None):
+        self._task(task)
+        return json.dumps(pipeline.diagnose(task, states, self.emit, version=version), indent=1)
 
     def run_dagger(self, task: str, episodes: int, beta: float = 0.2):
         self._task(task)

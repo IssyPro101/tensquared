@@ -40,6 +40,7 @@ class PolicyBackend(ABC):
     label: str = ""
     description: str = ""
     trains_locally: bool = True          # False => training happens elsewhere (e.g. a GPU box)
+    needs_demos: bool = True             # False => doesn't learn from this task's recorded episodes
 
     def default_config(self) -> dict[str, Any]:
         return {}

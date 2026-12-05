@@ -283,6 +283,9 @@ def deploy(emit: Emit, task: str, version: int | None = None, seconds: float = 2
     hz = int(spec.get("control_hz", 20))
     version, run_dir, policy = pipeline.load_policy(task, version)
     instr = instruction or spec["instruction"]
+    if getattr(policy, "needs_privileged", False) and target != "sim":
+        raise RuntimeError(f"{task} v{version} is the LLM controller: it needs object positions from the simulator "
+                           "and has no perception, so it can't run on the real arm. Use target 'sim'.")
     if target == "sim":
         rb: Any = SimRobot(task, seed)
         if instruction:
@@ -301,7 +304,7 @@ def deploy(emit: Emit, task: str, version: int | None = None, seconds: float = 2
         while not pipeline.should_stop() and (time.time() < t_end if rb.is_real else steps < max_steps):
             t0 = time.time()
             obs = rb.observe()
-            a = policy.act(obs)
+            a = policy.act(pipeline.policy_obs(policy, obs, None if rb.is_real else rb.env.privileged()))
             if dry_run:
                 if rb.is_real:
                     rb.twin.set_robot_state(np.asarray(a, dtype=np.float32))

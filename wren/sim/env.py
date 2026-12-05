@@ -126,6 +126,7 @@ class WrenEnv:
             self._fix_pos[name] = np.array([x, y, 0.0])
             self.data.mocap_pos[self._fix_mocap[name]] = [x, y, 0.0]
         target = self.goal.get("object")
+        self.spawned_in_fixture: set[str] = set()     # objects whose roll says "start in a fixture"
         stacked: dict[str, float] = {}
         for name, o in self._objs.items():
             sp = o.get("spawn", {})
@@ -133,7 +134,12 @@ class WrenEnv:
             hh = object_half_height(o)
             inf = sp.get("in_fixture")
             a = self._obj_qadr[name]
-            if inf and allow_in_fixture and name != target and self.rng.random() < float(inf.get("p", 0.0)):
+            # Always draw, so the layout from a seed doesn't depend on which object is the target
+            # (paired demos rely on this). The target itself never starts in a fixture.
+            roll = self.rng.random() if inf else 1.0
+            if inf and roll < float(inf.get("p", 0.0)):
+                self.spawned_in_fixture.add(name)
+            if inf and allow_in_fixture and name != target and roll < float(inf.get("p", 0.0)):
                 f = self._fixtures[inf["fixture"]]
                 fx, fy, _ = self._fix_pos[inf["fixture"]]
                 mx, my = max(f["size"][0] - 0.02, 0.0), max(f["size"][1] - 0.02, 0.0)

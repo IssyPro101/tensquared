@@ -1,0 +1,3 @@
+[submodule "external/RL_training_SO101"]
+	path = external/RL_training_SO101
+	url = https://github.com/mhngu23/RL_training_SO101.git

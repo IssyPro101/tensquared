@@ -3,6 +3,7 @@
     python -m wren.cli demos --task sort_cubes --n 120
     python -m wren.cli train --task sort_cubes --steps 8000
     python -m wren.cli eval --task sort_cubes --n 30
+    python -m wren.cli diagnose --task sort_cubes --n 8
     python -m wren.cli dagger --task sort_cubes --n 30
     python -m wren.cli loop --task sort_cubes --rounds 2
     python -m wren.cli teacher-check --task sort_cubes
@@ -38,7 +39,8 @@ def main(argv: list[str] | None = None) -> int:
         return sp
 
     add("teacher-check", n=(int, 30))
-    add("demos", n=(int, 60))
+    add("demos", n=(int, 60), paired=(int, 1))
+    add("diagnose", n=(int, 8), version=(int, None))
     add("train", steps=(int, None), policy=(str, None), from_scratch=(int, 0))
     add("eval", n=(int, 30), version=(int, None))
     add("dagger", n=(int, 25), version=(int, None), beta=(float, 0.2))
@@ -58,7 +60,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "teacher-check":
             pipeline.eval_teacher(a.task, a.n, emit)
         elif a.cmd == "demos":
-            pipeline.generate_demos(a.task, a.n, emit)
+            pipeline.generate_demos(a.task, a.n, emit, paired=bool(a.paired))
+        elif a.cmd == "diagnose":
+            pipeline.diagnose(a.task, a.n, emit, version=a.version)
         elif a.cmd == "train":
             pipeline.train(a.task, emit, steps=a.steps, policy=a.policy, from_scratch=bool(a.from_scratch))
         elif a.cmd == "eval":

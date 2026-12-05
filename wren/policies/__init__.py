@@ -12,6 +12,7 @@ from .base import Policy, PolicyBackend
 REGISTRY: dict[str, tuple[str, str]] = {
     "act": ("wren.policies.act", "ACTBackend"),
     "pi05": ("wren.policies.pi05", "Pi05Backend"),
+    "llm_tools": ("wren.policies.llm_tools", "LLMToolsBackend"),
 }
 
 INFO = {
@@ -19,6 +20,9 @@ INFO = {
             "description": "Action Chunking with Transformers. Small (about 8M parameters), trains on this Mac."},
     "pi05": {"label": "π0.5 (remote)", "trains_locally": False,
              "description": "Physical Intelligence's VLA. Fine-tune on a GPU machine with openpi; this app connects to its policy server."},
+    "llm_tools": {"label": "LLM controller (RL)", "trains_locally": False,
+                  "description": "A text LLM fine-tuned with RL (external/RL_training_SO101) that calls move_to / open / close. "
+                                 "Trained on a GPU cluster; runs here in simulation only."},
 }
 
 

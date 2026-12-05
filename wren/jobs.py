@@ -19,7 +19,8 @@ from . import paths
 
 KINDS = {
     "teacher-check": ["n"],
-    "demos": ["n"],
+    "demos": ["n", "paired"],
+    "diagnose": ["n", "version"],
     "train": ["steps", "policy", "from_scratch"],
     "eval": ["n", "version"],
     "dagger": ["n", "version", "beta"],

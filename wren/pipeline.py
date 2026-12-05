@@ -162,33 +162,62 @@ def eval_teacher(task: str, n: int = 30, emit: Emit = _noop, videos: int = 3) ->
     return res
 
 
-def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0) -> dict:
+def _target(spec: dict, v: dict) -> str | None:
+    from .sim.env import fill
+    return fill(spec.get("goal", {}), v).get("object")
+
+
+def paired_variants(env: WrenEnv, spec: dict, seed: int, variants: list[dict]) -> list[dict]:
+    """The variants that share one start layout for `seed`: all of them, except any whose
+    target object rolled to start inside a fixture (the target never does, so its scene differs)."""
+    env.reset(seed, variants[0])
+    return [v for v in variants if _target(spec, v) not in env.spawned_in_fixture]
+
+
+def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0, paired: bool = True) -> dict:
     """Record `n` successful teacher demos (failed attempts are discarded).
 
-    With task variables, the variants are cycled so every instruction gets equal data.
+    With task variables and `paired` (the default), every start seed is recorded once per
+    variant (same scene, e.g. all three colours), so only the instruction tells the
+    trajectories apart and the student has to read it. Unpaired, variants are cycled.
     """
     env = make_env(task)
+    spec = tasks.load_task(task)
     teacher = tasks.load_teacher(task)
     live = LiveView("Recording teacher demos", task=task)
-    existing = sum(1 for e in data.load_index(task) if e["source"] == "teacher")
-    variants = tasks._variants(tasks.load_task(task))
-    seed, saved, tried = DEMO_SEED0 + existing * 3, 0, 0
+    teacher_eps = [e for e in data.load_index(task) if e["source"] == "teacher"]
+    existing = len(teacher_eps)
+    variants = tasks._variants(spec)
+    seed = max([DEMO_SEED0 - 1] + [e.get("seed", 0) for e in teacher_eps]) + 1
+    saved, tried, seeds = 0, 0, 0
     while saved < n and tried < n * 3:
-        teacher.reset()
-        v = variants[(existing + saved) % len(variants)] if variants != [{}] else None
-        r = rollout(env, seed, lambda o, s: teacher.act(s), record=True, live=live, episode=saved, variables=v)
-        tried += 1
-        if r["success"]:
-            data.save_episode(task, r["frames"], {"source": "teacher", "round": round_, "seed": seed, "success": True,
-                                                  "instruction": r["instruction"], "variables": r["variables"]})
-            saved += 1
+        if variants == [{}]:
+            batch = [None]
+        elif paired:
+            batch = paired_variants(env, spec, seed, variants)
+        else:
+            batch = [variants[(existing + saved) % len(variants)]]
+        for v in batch:
+            if saved >= n:
+                break
+            teacher.reset()
+            r = rollout(env, seed, lambda o, s: teacher.act(s), record=True, live=live, episode=saved, variables=v)
+            tried += 1
+            if r["success"]:
+                data.save_episode(task, r["frames"], {"source": "teacher", "round": round_, "seed": seed, "success": True,
+                                                      "paired": bool(paired and v is not None),
+                                                      "instruction": r["instruction"], "variables": r["variables"]})
+                saved += 1
+            emit({"type": "progress", "stage": "demos", "done": saved, "total": n, "tried": tried})
+            if should_stop():
+                break
         seed += 1
-        emit({"type": "progress", "stage": "demos", "done": saved, "total": n, "tried": tried})
+        seeds += 1
         if should_stop():
             break
     env.close()
-    res = {"saved": saved, "tried": tried, "teacher_success_rate": saved / max(tried, 1),
-           "dataset_episodes": len(data.load_index(task))}
+    res = {"saved": saved, "tried": tried, "start_states": seeds, "paired": paired,
+           "teacher_success_rate": saved / max(tried, 1), "dataset_episodes": len(data.load_index(task))}
     emit({"type": "result", "stage": "demos", **res})
     return res
 
@@ -229,7 +258,7 @@ def train(task: str, emit: Emit = _noop, steps: int | None = None, policy: str |
     policy = policy or spec.get("policy", "act")
     backend = get_backend(policy)
     episodes = data.load_index(task)
-    if not episodes:
+    if not episodes and backend.needs_demos:
         raise RuntimeError("No demos yet. Record teacher demos first.")
     prev = latest_version(task)
     version = max((v["version"] for v in list_versions(task)), default=0) + 1
@@ -264,6 +293,16 @@ def train(task: str, emit: Emit = _noop, steps: int | None = None, policy: str |
     return meta
 
 
+def policy_obs(policy, obs: dict, privileged: dict | None) -> dict:
+    """Add the simulator's privileged state for policies that need it (the LLM controller).
+    Vision students never get it."""
+    if not getattr(policy, "needs_privileged", False):
+        return obs
+    if privileged is None:
+        raise RuntimeError("This policy needs object positions from the simulator; it can't run on the real arm.")
+    return {**obs, "privileged": privileged}
+
+
 def load_policy(task: str, version: int | None = None):
     version = version or latest_version(task)
     if not version:
@@ -292,7 +331,7 @@ def evaluate(task: str, n: int = 30, emit: Emit = _noop, version: int | None = N
         def act(o, s):
             nonlocal act_time
             t = time.perf_counter()
-            a = policy.act(o)
+            a = policy.act(policy_obs(policy, o, s))
             act_time += time.perf_counter() - t
             return a
 
@@ -313,6 +352,110 @@ def evaluate(task: str, n: int = 30, emit: Emit = _noop, version: int | None = N
     return res
 
 
+def _went_for(s: dict, prev: str | None) -> str | None:
+    """Which object the arm committed to: the one it holds, else the one under the closing gripper."""
+    from .sim.goals import holding
+    if prev:
+        return prev
+    for n in s["objects"]:
+        if holding(s, n):
+            return n
+    if s["gripper"] < 0.5:
+        g = s["grip_pos"]
+        n, o = min(s["objects"].items(), key=lambda kv: np.linalg.norm(kv[1]["pos"] - g))
+        if np.linalg.norm(o["pos"] - g) < 0.03:
+            return n
+    return None
+
+
+def _open_loop(policy, task: str, eps: list[tuple[dict, str]], cams: list[str]) -> dict:
+    """Mean |predicted first action - label| over recorded episodes, per joint and gripper."""
+    errs = []
+    for ep, instruction in eps:
+        for t in range(len(ep["action"])):
+            obs = {"images": {c: ep[f"images_{c}"][t] for c in cams}, "state": ep["state"][t], "instruction": instruction}
+            errs.append(np.abs(policy.predict_chunk(obs)[0] - ep["action"][t]))
+    e = np.mean(errs, 0) if errs else np.zeros(6)
+    return {"episodes": len(eps), "arm_rad": float(e[:5].mean()), "gripper": float(e[5]), "per_dim": e.tolist()}
+
+
+def diagnose(task: str, n: int = 8, emit: Emit = _noop, version: int | None = None, open_loop_n: int = 6) -> dict:
+    """Does the student read the instruction, and does it generalise?
+
+    1. Instruction check: on `n` held-out start states, run every instruction from the same
+       state and record which object the arm went for. Reading the instruction means going
+       for the named object, not the same one every time.
+    2. Open-loop error: action error on training demos vs teacher demos from unseen start
+       states. A large gap means the student memorised its demos.
+    """
+    version, d, policy = load_policy(task, version)
+    if not hasattr(policy, "predict_chunk"):
+        raise RuntimeError("diagnose needs a policy with predict_chunk (ACT)")
+    spec = tasks.load_task(task)
+    variants = tasks._variants(spec)
+    env = make_env(task)
+    teacher = tasks.load_teacher(task)
+    live = LiveView(f"Diagnosing student v{version}", task=task)
+    rows, unseen = [], []
+    seed = EVAL_SEED0 + 5000
+    while len(rows) < n and not should_stop():
+        group = paired_variants(env, spec, seed, variants) if variants != [{}] else [None]
+        if len(group) < 2 and variants != [{}]:
+            seed += 1
+            continue
+        row = {"seed": seed, "runs": []}
+        for v in group:
+            policy.reset()
+            went: str | None = None
+
+            def act(o, s):
+                nonlocal went
+                went = _went_for(s, went)
+                return policy.act(policy_obs(policy, o, s))
+
+            r = rollout(env, seed, act, live=live, episode=len(rows))
+            target = _target(spec, v) if v else None
+            row["runs"].append({"instruction": r["instruction"], "target": target, "went_for": went,
+                                "right_object": went == target, "success": r["success"]})
+            if len(unseen) < open_loop_n:       # a teacher demo from this unseen state, for the open-loop check
+                teacher.reset()
+                t = rollout(env, seed, lambda o, s: teacher.act(s), record=True, variables=v)
+                if t["success"]:
+                    ep = {f"images_{c}": np.stack(t["frames"]["images"][c]) for c in env.cameras}
+                    ep.update(state=np.stack(t["frames"]["state"]), action=np.stack(t["frames"]["action"]))
+                    unseen.append((ep, t["instruction"]))
+        rows.append(row)
+        runs = [x for rw in rows for x in rw["runs"]]
+        emit({"type": "progress", "stage": "diagnose", "done": len(rows), "total": n,
+              "right_object": sum(x["right_object"] for x in runs), "runs": len(runs)})
+        seed += 1
+    env.close()
+    runs = [x for rw in rows for x in rw["runs"]]
+    distinct = [len({x["went_for"] for x in rw["runs"]}) for rw in rows]
+    seen_entries = [e for e in data.load_index(task) if e["source"] == "teacher"]
+    rng = np.random.default_rng(0)
+    picks = rng.choice(len(seen_entries), size=min(open_loop_n, len(seen_entries)), replace=False) if seen_entries else []
+    seen = [(data.load_episode(task, seen_entries[i]), seen_entries[i].get("instruction", "")) for i in picks]
+    res = {"version": version,
+           "instruction_check": {"runs": len(runs), "right_object": sum(x["right_object"] for x in runs),
+                                 "success": sum(x["success"] for x in runs),
+                                 "right_object_rate": sum(x["right_object"] for x in runs) / max(len(runs), 1),
+                                 "chance": 1 / max(len(variants), 1),
+                                 "mean_distinct_objects_per_state": float(np.mean(distinct)) if distinct else 0.0,
+                                 "states": rows},
+           "open_loop": {"seen": _open_loop(policy, task, seen, policy.cams),
+                         "unseen": _open_loop(policy, task, unseen, policy.cams)},
+           "time": time.time()}
+    (d / "diagnose.json").write_text(json.dumps(res, indent=2))
+    ic, ol = res["instruction_check"], res["open_loop"]
+    emit({"type": "result", "stage": "diagnose", "version": version,
+          "right_object": f"{ic['right_object']}/{ic['runs']}", "success": f"{ic['success']}/{ic['runs']}",
+          "distinct_objects_per_state": round(ic["mean_distinct_objects_per_state"], 2),
+          "open_loop_seen": round(ol["seen"]["arm_rad"], 4), "open_loop_unseen": round(ol["unseen"]["arm_rad"], 4),
+          "gripper_seen": round(ol["seen"]["gripper"], 4), "gripper_unseen": round(ol["unseen"]["gripper"], 4)})
+    return res
+
+
 def dagger(task: str, n: int = 20, emit: Emit = _noop, version: int | None = None, beta: float = 0.2) -> dict:
     """Run the student; the teacher labels every state it visits. Saves the labelled episodes."""
     version, _, policy = load_policy(task, version)
@@ -326,7 +469,7 @@ def dagger(task: str, n: int = 20, emit: Emit = _noop, version: int | None = Non
         policy.reset()
         teacher.reset()
         seed = DAGGER_SEED0 + existing + i
-        r = rollout(env, seed, lambda o, s: policy.act(o), label_fn=teacher.act, record=True,
+        r = rollout(env, seed, lambda o, s: policy.act(policy_obs(policy, o, s)), label_fn=teacher.act, record=True,
                     live=live, episode=i, beta=beta, rng=rng)
         succ += r["success"]
         data.save_episode(task, r["frames"], {"source": "dagger", "round": version, "seed": seed,

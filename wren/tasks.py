@@ -21,6 +21,7 @@ TEMPLATES = {
     "stack_cubes": "Stack one object on another",
     "push_to_target": "Push an object onto a target",
     "sort_cubes": "Put a named object in a bin (language-conditioned)",
+    "place_on_target": "Place an object on a target pad (matches the RL LLM controller's task)",
 }
 
 
