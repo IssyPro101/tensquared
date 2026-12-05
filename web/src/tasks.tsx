@@ -72,7 +72,7 @@ function NewTask({ status, onDone, toast }: { status: Status | null; onDone: (t:
         <button className="btn ghost" onClick={() => onDone(null)}>Cancel</button>
       </div>
       {err && <p className="error-line">{err}</p>}
-      <p className="faint" style={{ marginBottom: 0 }}>Then edit its scene and teacher, or ask Wren to adapt it for you.</p>
+      <p className="faint" style={{ marginBottom: 0 }}>Then edit its scene and teacher, or ask tensquared to adapt it for you.</p>
     </div>
   );
 }

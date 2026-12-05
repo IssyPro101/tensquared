@@ -1,7 +1,7 @@
-# Wren
+# tensquared
 
-Wren teaches a robot arm new skills. Instead of an AI driving the robot step by step, the AI
-develops the robot's skills and the robot runs them on its own. You tell Wren (a Claude agent)
+tensquared teaches a robot arm new skills. Instead of an AI driving the robot step by step, the AI
+develops the robot's skills and the robot runs them on its own. You tell tensquared (a Claude agent)
 what the arm should learn. It builds the simulation, writes a teacher
 that solves the task with perfect knowledge, records demos, trains a fast student policy that
 only sees cameras and joints, fixes the student's failures with DAgger, and adds the result to
@@ -15,8 +15,8 @@ Everything trains on a Mac: MuJoCo for simulation, ACT (about 8M parameters) for
 Needs Python 3.12, Node 20+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone --recurse-submodules https://github.com/IssyPro101/wren.git   # or later: git submodule update --init
-cd wren
+git clone --recurse-submodules https://github.com/IssyPro101/tensquared.git   # or later: git submodule update --init
+cd tensquared
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 cd web && npm install && npm run build && cd ..
@@ -25,7 +25,7 @@ cd web && npm install && npm run build && cd ..
 ## Run it
 
 ```bash
-.venv/bin/python -m wren.server
+.venv/bin/python -m tensquared.server
 ```
 
 Open http://localhost:8765. Paste an Anthropic API key in the box on the home page (kept in the
@@ -36,7 +36,7 @@ generates (tasks, demos, models, videos, conversations) goes in `workspace/`, wh
 
 | Page | What it's for |
 |---|---|
-| **Wren** | The agent. Type what the robot should learn, attach a photo of your table, watch it work on the bench (live simulator view on the right). Send notes while it works; it reads them between steps. Past conversations are in the left rail. |
+| **tensquared** | The agent. Type what the robot should learn, attach a photo of your table, watch it work on the bench (live simulator view on the right). Send notes while it works; it reads them between steps. Past conversations are in the left rail. |
 | **Skills** | Trained students in the library, and missions that chain them (you list the steps, or Claude plans from a goal and checks the camera between steps). |
 | **Tasks** | Every task's scene, teacher, data, training and evaluation, for doing by hand anything the agent does. |
 | **Robot** | Real SO-101: ports, cameras, calibration, digital twin, teleoperated demos, running a skill. See [docs/so101.md](docs/so101.md). |
@@ -58,23 +58,23 @@ generates (tasks, demos, models, videos, conversations) goes in `workspace/`, wh
 From the terminal:
 
 ```bash
-.venv/bin/python -m wren.cli loop --task sort_cubes --rounds 2
+.venv/bin/python -m tensquared.cli loop --task sort_cubes --rounds 2
 ```
 
 ```bash
-.venv/bin/python -m wren.cli mission --task sort_cubes --steps '["put the red cube in the bin", "put the blue cube in the bin"]'
+.venv/bin/python -m tensquared.cli mission --task sort_cubes --steps '["put the red cube in the bin", "put the blue cube in the bin"]'
 ```
 
 ## AI tools used
 
 | Tool | Used for | Where it runs |
 |---|---|---|
-| **Claude Opus 5.5** (Anthropic API, default) | The Wren agent: plans the work, writes scenes and teachers, reads camera images and photos of your table, decides what to train and fix. Also the mission planner that picks the next skill from the camera view. | Anthropic's API; needs an API key |
+| **Claude Opus 5.5** (Anthropic API, default) | The tensquared agent: plans the work, writes scenes and teachers, reads camera images and photos of your table, decides what to train and fix. Also the mission planner that picks the next skill from the camera view. | Anthropic's API; needs an API key |
 | **Claude Sonnet 5.5** (Anthropic API, optional) | A cheaper, faster choice for the same agent, picked from the prompt box. | Anthropic's API |
 | **ACT** (Action Chunking with Transformers) | The student policy: camera images + joint angles + the instruction in, a chunk of future joint targets out. About 8M parameters, trained from scratch in PyTorch with a small convolutional image encoder (no pretrained weights). | This Mac (Apple GPU via MPS, or CPU) |
 | **π0.5** (Physical Intelligence, via openpi) | Optional replacement for ACT, connected through the same policy interface. Untested. See [docs/pi05.md](docs/pi05.md). | A separate machine with an NVIDIA GPU |
-| **RL LLM controller** (Qwen2.5 fine-tuned with GRPO, from `external/RL_training_SO101`) | A different kind of skill: a text LLM that calls `move_to` / `open_gripper` / `close_gripper` from object positions. Runs in Wren's simulator as the `llm_tools` policy; sim only (it has no perception). See [docs/llm_controller.md](docs/llm_controller.md). | Trained on a CUDA cluster; served from a GPU box, or run locally with transformers |
-| **Claude Code** | Writing this codebase. | Development only; not needed to run Wren |
+| **RL LLM controller** (Qwen2.5 fine-tuned with GRPO, from `external/RL_training_SO101`) | A different kind of skill: a text LLM that calls `move_to` / `open_gripper` / `close_gripper` from object positions. Runs in tensquared's simulator as the `llm_tools` policy; sim only (it has no perception). See [docs/llm_controller.md](docs/llm_controller.md). | Trained on a CUDA cluster; served from a GPU box, or run locally with transformers |
+| **Claude Code** | Writing this codebase. | Development only; not needed to run tensquared |
 
 The agent calls Claude through the official `anthropic` Python SDK with streaming, tool use,
 adaptive thinking and prompt caching. The API key stays in the server's memory and is never
@@ -104,7 +104,7 @@ trained in simulation run on the real one.
 ## Layout
 
 ```
-wren/
+tensquared/
   sim/robot.py         SO-101-like arm (MJCF), forward and inverse kinematics
   sim/scene.py         scene.json -> MuJoCo model (objects, bins, pads, cameras)
   sim/env.py           environment: observations, actions, privileged state, randomization
@@ -115,7 +115,7 @@ wren/
   pipeline.py          demos, train, evaluate, DAgger, sim loop
   skills.py            skill library
   missions.py          chaining skills, with a Claude planner
-  agent.py             Wren: Claude agent loop, tools, sessions
+  agent.py             tensquared: Claude agent loop, tools, sessions
   hardware/            SO-101 driver, calibration, cameras, real-robot jobs
   jobs.py, server.py   background jobs and the dashboard API
   cli.py               command line; the dashboard runs every job through it

@@ -13,11 +13,11 @@ export function ActivityPage({ status, onStop }: { status: Status | null; onStop
       <div className="page-head">
         <div>
           <h1>Activity</h1>
-          <p>Every job the platform has run: what Wren started, what you started, and anything on the real arm. One job runs at a time.</p>
+          <p>Every job the platform has run: what tensquared started, what you started, and anything on the real arm. One job runs at a time.</p>
         </div>
       </div>
       {err && <p className="error-line">{err}</p>}
-      {!jobs ? <p className="faint">Loading…</p> : !jobs.length ? <div className="empty">Nothing has run yet. Ask Wren to teach the robot something.</div> : (
+      {!jobs ? <p className="faint">Loading…</p> : !jobs.length ? <div className="empty">Nothing has run yet. Ask tensquared to teach the robot something.</div> : (
         <div className="activity">
           <ul className="job-list" role="listbox" aria-label="Jobs">
             {jobs.map((j) => (

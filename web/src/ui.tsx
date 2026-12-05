@@ -3,16 +3,12 @@ import { api, dur, Ev, JOB_LABEL, JobSummary, pct, Status, TaskCard } from "./ap
 import { lastOf, useJob } from "./hooks";
 
 export function Logo() {
-  // A wren: round body, cocked-up tail, yellow beak and wing.
+  // Ten squared: 10 with a superscript 2.
   return (
     <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M9.5 17.5 L3.2 6.2 a1.6 1.6 0 0 1 2.6 -1.7 L13 14 Z" fill="var(--ink)" />
-      <ellipse cx="15" cy="19.5" rx="9.5" ry="7.5" fill="var(--ink)" />
-      <circle cx="21.5" cy="13" r="5.5" fill="var(--ink)" />
-      <path d="M26.4 11.6 L31 13.4 L26.6 15 Z" fill="var(--yellow)" />
-      <path d="M9 19 Q14 14.8 19.5 18.6 Q15 23.5 9 19 Z" fill="var(--yellow)" />
-      <circle cx="22.6" cy="11.9" r="1.15" fill="var(--paper)" />
-      <path d="M13.5 26.6 v3 M17.5 26.6 v3" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="0" y="0" width="32" height="32" rx="7" fill="var(--ink)" />
+      <text x="3.2" y="25" fontFamily="var(--din)" fontWeight="700" fontSize="18" fill="var(--paper)">10</text>
+      <text x="21.6" y="14" fontFamily="var(--din)" fontWeight="700" fontSize="11" fill="var(--yellow)">2</text>
     </svg>
   );
 }
@@ -63,7 +59,7 @@ export function JobPanel({ job, onStop }: { job: JobSummary; onStop?: () => void
       </div>
       {j.kind !== "agent" && <Bar frac={p.frac} yellow />}
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <span className="faint">{err ? <span className="error-line">{err.msg}</span> : j.kind === "agent" ? "Wren is working" : p.text}</span>
+        <span className="faint">{err ? <span className="error-line">{err.msg}</span> : j.kind === "agent" ? "tensquared is working" : p.text}</span>
         {j.status === "running" && onStop && <button className="btn small danger" onClick={onStop}>Stop</button>}
       </div>
     </div>

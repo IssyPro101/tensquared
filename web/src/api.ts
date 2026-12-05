@@ -106,7 +106,7 @@ export const dur = (s: number) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `$
 
 export const JOB_LABEL: Record<string, string> = {
   "teacher-check": "Teacher check", demos: "Recording demos", train: "Training", eval: "Evaluation", dagger: "DAgger",
-  loop: "Sim loop", "clear-data": "Clearing data", agent: "Wren", mission: "Mission", "robot-mirror": "Digital twin",
+  loop: "Sim loop", "clear-data": "Clearing data", agent: "tensquared", mission: "Mission", "robot-mirror": "Digital twin",
   "robot-calibrate": "Calibration", "robot-teleop": "Teleoperation", "robot-deploy": "Run on robot",
 };
 

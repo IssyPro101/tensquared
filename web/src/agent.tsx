@@ -150,8 +150,8 @@ export function Composer({ onSend, running, onStop, hasKey, autoFocus, initial, 
   return (
     <div>
       <div className="composer">
-        <textarea ref={ta} value={text} autoFocus={autoFocus} rows={2} aria-label="Message to Wren"
-          placeholder={running ? "Add a note for Wren. It reads it after the current step." : "Tell Wren what the robot should learn"}
+        <textarea ref={ta} value={text} autoFocus={autoFocus} rows={2} aria-label="Message to tensquared"
+          placeholder={running ? "Add a note for tensquared. It reads it after the current step." : "Tell tensquared what the robot should learn"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <div className="composer-bar">
@@ -163,7 +163,7 @@ export function Composer({ onSend, running, onStop, hasKey, autoFocus, initial, 
               {MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           )}
-          {running && onStop && <button className="btn small danger" onClick={onStop}>Stop Wren</button>}
+          {running && onStop && <button className="btn small danger" onClick={onStop}>Stop tensquared</button>}
           <button className="btn primary send" disabled={!text.trim() || busy || !hasKey} onClick={send}>
             {running ? "Send note" : "Send"}
           </button>
@@ -179,7 +179,7 @@ function KeyBox({ onSaved }: { onSaved: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   return (
     <div className="keybox">
-      <div><b>Add your Anthropic API key to talk to Wren.</b> <span className="muted">It stays in this server's memory and isn't saved to disk. You can also start the server with ANTHROPIC_API_KEY set.</span></div>
+      <div><b>Add your Anthropic API key to talk to tensquared.</b> <span className="muted">It stays in this server's memory and isn't saved to disk. You can also start the server with ANTHROPIC_API_KEY set.</span></div>
       <div className="row">
         <input className="input" style={{ flex: 1, minWidth: 220 }} type="password" placeholder="sk-ant-…" value={k} onChange={(e) => setK(e.target.value)} aria-label="Anthropic API key" />
         <button className="btn" disabled={!k} onClick={async () => { try { await api.setKey(k); setK(""); onSaved(); } catch (e: any) { setErr(e.message); } }}>Save key</button>
@@ -214,7 +214,7 @@ export function AgentPage({ status, sessionId, openSession, reloadStatus, reload
   const items = useMemo(() => build(all), [all]);
   const running = !!runningJob && liveJob?.status !== "done" && liveJob?.status !== "failed" && liveJob?.status !== "cancelled";
 
-  // Streaming text since the last complete block, and what Wren is doing right now.
+  // Streaming text since the last complete block, and what tensquared is doing right now.
   const { streaming, statusText } = useMemo(() => {
     let buf = "", st = "";
     for (const e of liveEvents) {
@@ -251,14 +251,14 @@ export function AgentPage({ status, sessionId, openSession, reloadStatus, reload
 
   return (
     <div className="agent">
-      <section className="convo-col" aria-label="Conversation with Wren">
+      <section className="convo-col" aria-label="Conversation with tensquared">
         {!sessionId ? (
           <div className="convo">
             <div className="welcome">
               <h1>What should the robot learn?</h1>
-              <p>Describe a skill for your SO-101. Wren builds the simulation, writes a teacher, records demos, trains a student policy and improves it until it works, then adds it to your skill library.</p>
+              <p>Describe a skill for your SO-101. tensquared builds the simulation, writes a teacher, records demos, trains a student policy and improves it until it works, then adds it to your skill library.</p>
               {!hasKey && <KeyBox onSaved={reloadStatus} />}
-              {otherJob && <p className="warning">A {otherJob.kind} job is running. Wren can start once it finishes or you stop it.</p>}
+              {otherJob && <p className="warning">A {otherJob.kind} job is running. tensquared can start once it finishes or you stop it.</p>}
               <Composer onSend={send} running={false} hasKey={hasKey} autoFocus initial={starter?.prompt}
                 wantPhoto={!!starter?.photo} onPhotoPrompted={() => setStarter((s) => s && { ...s, photo: false })} />
               <div className="starters">

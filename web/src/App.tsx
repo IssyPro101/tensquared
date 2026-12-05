@@ -23,7 +23,7 @@ function parse(hash: string): Route {
 }
 
 const NAV: { id: Route["page"]; label: string; href: string }[] = [
-  { id: "agent", label: "Wren", href: "#/" },
+  { id: "agent", label: "tensquared", href: "#/" },
   { id: "skills", label: "Skills", href: "#/skills" },
   { id: "tasks", label: "Tasks", href: "#/tasks" },
   { id: "robot", label: "Robot", href: "#/robot" },
@@ -75,7 +75,7 @@ export default function App() {
   return (
     <div className="shell">
       <nav className="rail" aria-label="Main">
-        <a className="brand" href="#/" style={{ textDecoration: "none", color: "inherit" }}><Logo /><span className="brand-name">Wren</span></a>
+        <a className="brand" href="#/" style={{ textDecoration: "none", color: "inherit" }}><Logo /><span className="brand-name">tensquared</span></a>
         {NAV.map((n) => (
           <a key={n.id} className="nav-item" href={n.href} aria-current={route.page === n.id && !(n.id === "agent" && current) ? "page" : undefined}
             style={{ textDecoration: "none" }} onClick={() => n.id === route.page && go(n.href)}>

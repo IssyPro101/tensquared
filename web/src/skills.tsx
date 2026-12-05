@@ -25,7 +25,7 @@ export function SkillsPage({ status, reloadStatus, toast, openTask }: {
       if (target === "real" && !confirm("Run this mission on the real arm? Keep the area clear and a hand near the power switch.")) return;
       await api.startJob(world, "mission", args);
       reloadStatus();
-      toast("Mission started. Watch it on the Wren page bench or here when it finishes.");
+      toast("Mission started. Watch it on the tensquared page bench or here when it finishes.");
       setTimeout(reloadMissions, 2000);
     } catch (e: any) { toast(e.message); }
   };
@@ -39,7 +39,7 @@ export function SkillsPage({ status, reloadStatus, toast, openTask }: {
         </div>
       </div>
       {!skills ? <p className="faint">Loading…</p> : !skills.length ? (
-        <div className="empty">No skills yet. Train a student on a task and add it to the library, or ask Wren to.</div>
+        <div className="empty">No skills yet. Train a student on a task and add it to the library, or ask tensquared to.</div>
       ) : (
         <div className="shelf">
           {skills.map((s) => (

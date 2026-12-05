@@ -1,4 +1,4 @@
-"""The RL LLM controller bridge (wren/policies/llm_tools.py) against a fake OpenAI-compatible server.
+"""The RL LLM controller bridge (tensquared/policies/llm_tools.py) against a fake OpenAI-compatible server.
 
 The fake "model" only reads the text it is sent (cube and target positions from the state
 description), so a pass means the prompts, the state text, tool-call parsing, the IK motions
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-os.environ["WREN_WORKSPACE"] = tempfile.mkdtemp(prefix="wren_llm_test_")
+os.environ["TENSQUARED_WORKSPACE"] = tempfile.mkdtemp(prefix="tensquared_llm_test_")
 
 POS = re.compile(r"(red cube|green target) position: \(x=([-\d.]+), y=([-\d.]+), z=([-\d.]+)\)")
 seen: list[dict] = []
@@ -64,11 +64,11 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    os.environ["WREN_LLM_URL"] = f"http://127.0.0.1:{srv.server_port}/v1"
-    os.environ["WREN_LLM_MODE"] = "openai"
+    os.environ["TENSQUARED_LLM_URL"] = f"http://127.0.0.1:{srv.server_port}/v1"
+    os.environ["TENSQUARED_LLM_MODE"] = "openai"
 
-    from wren import pipeline
-    from wren.policies.llm_tools import _prompts
+    from tensquared import pipeline
+    from tensquared.policies.llm_tools import _prompts
 
     pipeline.train("place_on_target")
     res = pipeline.evaluate("place_on_target", n=5, videos=0)
@@ -82,7 +82,7 @@ def main():
     print(f"ok llm_tools bridge: {res['success_rate']:.0%} success over {res['episodes']} episodes, {len(seen)} model calls")
 
     # The controller must refuse the real arm.
-    from wren.hardware import runtime
+    from tensquared.hardware import runtime
     try:
         runtime.deploy(lambda e: None, "place_on_target", target="real", seconds=1)
     except RuntimeError as e:

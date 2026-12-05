@@ -10,10 +10,10 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ.setdefault("WREN_WORKSPACE", tempfile.mkdtemp())
+os.environ.setdefault("TENSQUARED_WORKSPACE", tempfile.mkdtemp())
 
-from wren.hardware import feetech                      # noqa: E402
-from wren.hardware.so101 import MOTORS, Calibration, SO101Arm  # noqa: E402
+from tensquared.hardware import feetech                      # noqa: E402
+from tensquared.hardware.so101 import MOTORS, Calibration, SO101Arm  # noqa: E402
 
 
 def test_packet_roundtrip():
@@ -67,7 +67,7 @@ def test_arm_send_is_rate_and_table_limited():
     assert "speed limit" in out["notes"]
     assert abs(out["sent"][0] - start[0]) <= 0.05 + 1e-6
     # Pointing the gripper into the table is refused (arm holds still).
-    from wren.sim import robot
+    from tensquared.sim import robot
     q = robot.ik([0.18, 0.0, 0.02])
     arm.last_target = q.copy()
     down = np.concatenate([q, [1.0]])

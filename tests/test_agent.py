@@ -8,9 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WS = tempfile.mkdtemp()
-os.environ["WREN_WORKSPACE"] = WS
+os.environ["TENSQUARED_WORKSPACE"] = WS
 INBOX = Path(WS) / "inbox.jsonl"
-os.environ["WREN_INBOX"] = str(INBOX)
+os.environ["TENSQUARED_INBOX"] = str(INBOX)
 
 
 class Block(types.SimpleNamespace):
@@ -83,7 +83,7 @@ class FakeClient:
 
 
 sys.modules["anthropic"] = types.SimpleNamespace(Anthropic=FakeClient)
-from wren import agent  # noqa: E402
+from tensquared import agent  # noqa: E402
 
 events = []
 s = agent.new_session("test", "claude-opus-5-5")
