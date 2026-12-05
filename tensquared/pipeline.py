@@ -479,7 +479,7 @@ def diagnose(task: str, n: int = 8, emit: Emit = _noop, version: int | None = No
                 went = _went_for(s, went)
                 return policy.act(policy_obs(policy, o, s))
 
-            r = rollout(env, seed, act, live=live, episode=len(rows))
+            r = rollout(env, seed, act, live=live, episode=len(rows), variables=v)
             target = _target(spec, v) if v else None
             row["runs"].append({"instruction": r["instruction"], "target": target, "went_for": went,
                                 "right_object": went == target, "success": r["success"]})
