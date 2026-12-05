@@ -64,6 +64,20 @@ From the terminal:
 .venv/bin/python -m wren.cli mission --task sort_cubes --steps '["put the red cube in the bin", "put the blue cube in the bin"]'
 ```
 
+## AI tools used
+
+| Tool | Used for | Where it runs |
+|---|---|---|
+| **Claude Opus 5.5** (Anthropic API, default) | The Wren agent: plans the work, writes scenes and teachers, reads camera images and photos of your table, decides what to train and fix. Also the mission planner that picks the next skill from the camera view. | Anthropic's API; needs an API key |
+| **Claude Sonnet 5.5** (Anthropic API, optional) | A cheaper, faster choice for the same agent, picked from the prompt box. | Anthropic's API |
+| **ACT** (Action Chunking with Transformers) | The student policy: camera images + joint angles + the instruction in, a chunk of future joint targets out. About 8M parameters, trained from scratch in PyTorch with a small convolutional image encoder (no pretrained weights). | This Mac (Apple GPU via MPS, or CPU) |
+| **π0.5** (Physical Intelligence, via openpi) | Optional replacement for ACT, connected through the same policy interface. Untested. See [docs/pi05.md](docs/pi05.md). | A separate machine with an NVIDIA GPU |
+| **Claude Code** | Writing this codebase. | Development only; not needed to run Wren |
+
+The agent calls Claude through the official `anthropic` Python SDK with streaming, tool use,
+adaptive thinking and prompt caching. The API key stays in the server's memory and is never
+written to disk.
+
 ## Built-in tasks
 
 | Task | Instruction | Notes |
