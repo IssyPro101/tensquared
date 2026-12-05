@@ -4,7 +4,9 @@ Each episode is one .npz file under workspace/data/<task>/:
     images_<cam>: (T, H, W, 3) uint8   what each camera saw
     state:        (T, 6) float32       5 arm joints (rad) + gripper opening (0..1)
     action:       (T, 6) float32       the LABEL: what the teacher (or operator) did / would have done
-An index.json lists every episode with its source ("teacher", "dagger" or "real"),
+    action_chunk: (T, C, 6) float32    optional: the next C labels per frame, when they aren't simply the
+                                       following frames' actions (cross-labelled episodes)
+An index.json lists every episode with its source ("teacher", "cross", "dagger" or "real"),
 its instruction, round and outcome.
 """
 from __future__ import annotations
@@ -38,6 +40,8 @@ def save_episode(task: str, frames: dict[str, list], meta: dict[str, Any]) -> di
         arrays = {f"images_{c}": np.stack(v).astype(np.uint8) for c, v in frames["images"].items()}
         arrays["state"] = np.stack(frames["state"]).astype(np.float32)
         arrays["action"] = np.stack(frames["action"]).astype(np.float32)
+        if frames.get("action_chunk") is not None:      # (T, chunk, 6): explicit future actions per frame
+            arrays["action_chunk"] = np.stack(frames["action_chunk"]).astype(np.float32)
         np.savez_compressed(paths.data_dir(task) / fname, **arrays)
         entry = {"id": n, "file": fname, "steps": int(len(arrays["state"])), **meta}
         idx.append(entry)

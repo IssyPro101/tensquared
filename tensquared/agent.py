@@ -133,7 +133,7 @@ TOOLS = [
     _tool("record_demos", "Record successful teacher demonstrations into the task's dataset.",
           {"task": T, "episodes": {"type": "integer", "minimum": 1, "maximum": 400}}, ["task", "episodes"]),
     _tool("clear_demos", "Delete recorded episodes: all of them, or only one source.",
-          {"task": T, "source": {"type": "string", "enum": ["all", "teacher", "dagger", "real"]}}, ["task", "source"]),
+          {"task": T, "source": {"type": "string", "enum": ["all", "teacher", "cross", "dagger", "real"]}}, ["task", "source"]),
     _tool("train_student", "Train a new student version on the task's dataset. Fine-tunes the latest version unless from_scratch.",
           {"task": T, "steps": {"type": "integer", "minimum": 100, "maximum": 20000}, "from_scratch": {"type": "boolean"}}, ["task"]),
     _tool("evaluate_student", "Evaluate a student version (default: latest) on held-out start states.",

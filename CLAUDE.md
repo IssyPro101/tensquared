@@ -48,25 +48,24 @@ Long jobs (demos, training, loops) take 10 to 30 minutes on an M1 Pro: run them 
 ## Current state (2026-12-05)
 
 - Everything is built and checked in the browser. The real SO-101 driver, the real Claude API (no
-  key was available) and π0.5 are untested.
-- No skill is good yet. `sort_cubes` ("put the {color} cube in the bin") reached 7% (v1) and 13% (v2);
-  DAgger rounds made it worse (v3: 7%).
-- Diagnosis:
-  1. **The student ignores the instruction.** Given the same start state with each of the three
-     instructions, it goes to the same cube every time (8/24 right = chance). The word tokens do reach
-     the model; it learned a shortcut, because every demo has a different start state, so images alone
-     identify the trajectory. The colour word is also only 1/7 of the averaged instruction embedding
-     (`ACT._instr` in `tensquared/policies/act.py`).
-  2. **It memorizes the demos.** Open-loop action error is about 0.013 rad on training episodes and
-     0.03 to 0.05 rad on unseen start states (gripper 8× worse). Failures stop 2 to 5 cm short of cubes.
+  key was available), π0.5 and a real RL LLM checkpoint through `llm_tools` are untested.
+- No skill is good yet. History of `sort_cubes` ("put the {color} cube in the bin"):
+  1. First attempts: 7% (v1), 13% (v2); DAgger made it worse (v3: 7%). The student ignored the
+     instruction (same cube for every instruction from one start state) and memorised its demos
+     (open-loop error 0.013 rad seen vs 0.03-0.05 unseen).
+  2. Paired demos + one token per instruction word + 300 demos from scratch (16k steps): memorising is
+     fixed (0.0096 seen vs 0.0118 unseen), but it still goes for the same cube under every instruction
+     (3/21 right object, 0/21 success). Cause: the instruction changes its prediction at t=0 (0.08-0.23
+     rad between colours), but by t=5 almost not at all (0.002-0.016, teacher 0.14-0.33). After the
+     first step it follows the arm's own motion, so early drift decides the cube.
+  3. In progress: cross-labelled demos (`generate_demos(cross_label=True)`, the default with paired
+     demos). On each pre-grasp frame the teacher for every other colour is simulated for a 20-step
+     chunk from that exact state and rewound; saved as source "cross" episodes with an `action_chunk`
+     array, so the same images and joints map to different chunks depending on the instruction.
+  Note: the env fix that makes layouts independent of the target changed which scenes the eval seeds
+  produce, so results from before it aren't directly comparable.
 
-## Next step: fix sort_cubes
+## Next step
 
-1. Paired demos: record each start seed once per variable value (same scene, all three colours) in
-   `pipeline.generate_demos`, so only the instruction distinguishes the trajectories.
-2. Instruction as separate tokens: feed each word embedding into the transformer encoder as its own
-   token (with positions) instead of the masked mean in `ACT._instr`.
-3. More data, from scratch: about 300 paired demos, train from scratch with more steps instead of
-   short fine-tunes.
-4. Verify before DAgger: same start state × three instructions should reach the named cube; compare
-   open-loop error on seen vs unseen start states. Then run DAgger rounds.
+Check the cross-labelled student with `diagnose` (same state × three instructions must reach the
+named cube), then `eval`, then DAgger rounds if it reads the instruction.

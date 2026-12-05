@@ -188,10 +188,9 @@ class EpisodeBuffer:
         for p in picks:
             i, t = self.index[p]
             e = self.eps[i]
-            T = len(e["action"])
             imgs.append(np.stack([e[f"images_{c}"][t] for c in self.cams]))
             states.append(e["state"][t])
-            a = e["action"][t:t + self.chunk]
+            a = e["action_chunk"][t][:self.chunk] if "action_chunk" in e else e["action"][t:t + self.chunk]
             m = np.zeros(self.chunk, dtype=bool)
             if len(a) < self.chunk:
                 m[len(a):] = True

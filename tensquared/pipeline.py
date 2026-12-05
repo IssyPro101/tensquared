@@ -174,12 +174,42 @@ def paired_variants(env: TensquaredEnv, spec: dict, seed: int, variants: list[di
     return [v for v in variants if _target(spec, v) not in env.spawned_in_fixture]
 
 
-def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0, paired: bool = True) -> dict:
+CROSS_CHUNK = 20      # lookahead length for cross-labels (ACT's chunk size)
+
+
+def _relabel(s: dict, spec: dict, v: dict) -> dict:
+    """Privileged state as the teacher would see it if the instruction were variant `v`."""
+    from .sim.env import fill
+    return {**s, "goal": fill(spec.get("goal", {}), v), "variables": dict(v),
+            "instruction": fill(spec.get("instruction", ""), v)}
+
+
+def _lookahead(env: TensquaredEnv, teacher, s_fn, steps: int) -> np.ndarray:
+    """Let `teacher` act for `steps` control steps from the current sim state, then restore it."""
+    saved = env.get_sim_state()
+    out = []
+    for _ in range(steps):
+        a = teacher.act(s_fn(env.privileged()))
+        out.append(a)
+        env.apply(a)
+    env.set_sim_state(saved)
+    return np.stack(out)
+
+
+def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0, paired: bool = True,
+                   cross_label: bool = True) -> dict:
     """Record `n` successful teacher demos (failed attempts are discarded).
 
     With task variables and `paired` (the default), every start seed is recorded once per
     variant (same scene, e.g. all three colours), so only the instruction tells the
     trajectories apart and the student has to read it. Unpaired, variants are cycled.
+
+    `cross_label` (paired only): on every frame before the grasp, the teacher for each *other*
+    variant is asked what it would do from that exact state, by simulating it for a chunk of
+    steps and rewinding. Those frames are saved as extra "cross" episodes with the other
+    instruction, so the student sees the same images and joints mapped to different actions
+    by the instruction at every step, not only at the start. Without them it learns to keep
+    going wherever the arm is already heading.
     """
     env = make_env(task)
     spec = tasks.load_task(task)
@@ -188,8 +218,10 @@ def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0, 
     teacher_eps = [e for e in data.load_index(task) if e["source"] == "teacher"]
     existing = len(teacher_eps)
     variants = tasks._variants(spec)
+    cross_label = cross_label and paired and variants != [{}]
+    others_t = {json.dumps(v, sort_keys=True): tasks.load_teacher(task) for v in variants} if cross_label else {}
     seed = max([DEMO_SEED0 - 1] + [e.get("seed", 0) for e in teacher_eps]) + 1
-    saved, tried, seeds = 0, 0, 0
+    saved, tried, seeds, crossed = 0, 0, 0, 0
     while saved < n and tried < n * 3:
         if variants == [{}]:
             batch = [None]
@@ -201,13 +233,42 @@ def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0, 
             if saved >= n:
                 break
             teacher.reset()
-            r = rollout(env, seed, lambda o, s: teacher.act(s), record=True, live=live, episode=saved, variables=v)
+            others = [u for u in batch if u != v] if cross_label else []
+            cross = {json.dumps(u, sort_keys=True): [] for u in others}
+            pre_grasp = True
+
+            def act(o, s):
+                nonlocal pre_grasp
+                a = teacher.act(s)
+                if pre_grasp and (a[5] < 0.5 or s["gripper"] < 0.9):
+                    pre_grasp = False           # cross-label only up to the grasp: never "drop it and go elsewhere"
+                if pre_grasp:
+                    for u in others:
+                        k = json.dumps(u, sort_keys=True)
+                        t_u = others_t[k]
+                        t_u.reset()
+                        cross[k].append(_lookahead(env, t_u, lambda p, u=u: _relabel(p, spec, u), CROSS_CHUNK))
+                return a
+
+            r = rollout(env, seed, act, record=True, live=live, episode=saved, variables=v)
             tried += 1
             if r["success"]:
                 data.save_episode(task, r["frames"], {"source": "teacher", "round": round_, "seed": seed, "success": True,
                                                       "paired": bool(paired and v is not None),
                                                       "instruction": r["instruction"], "variables": r["variables"]})
                 saved += 1
+                f = r["frames"]
+                for u in others:
+                    chunks = cross[json.dumps(u, sort_keys=True)]
+                    if len(chunks) < 3:
+                        continue
+                    k = len(chunks)
+                    data.save_episode(task, {"images": {c: im[:k] for c, im in f["images"].items()}, "state": f["state"][:k],
+                                             "action": [c[0] for c in chunks], "action_chunk": chunks},
+                                      {"source": "cross", "round": round_, "seed": seed, "success": True,
+                                       "instruction": fill_instruction(spec, u), "variables": dict(u),
+                                       "states_from": r["instruction"]})
+                    crossed += 1
             emit({"type": "progress", "stage": "demos", "done": saved, "total": n, "tried": tried})
             if should_stop():
                 break
@@ -216,10 +277,15 @@ def generate_demos(task: str, n: int = 50, emit: Emit = _noop, round_: int = 0, 
         if should_stop():
             break
     env.close()
-    res = {"saved": saved, "tried": tried, "start_states": seeds, "paired": paired,
+    res = {"saved": saved, "tried": tried, "start_states": seeds, "paired": paired, "cross_labelled": crossed,
            "teacher_success_rate": saved / max(tried, 1), "dataset_episodes": len(data.load_index(task))}
     emit({"type": "result", "stage": "demos", **res})
     return res
+
+
+def fill_instruction(spec: dict, v: dict) -> str:
+    from .sim.env import fill
+    return fill(spec.get("instruction", ""), v)
 
 
 # ----------------------------------------------------------------- student

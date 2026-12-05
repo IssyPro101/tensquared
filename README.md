@@ -48,7 +48,7 @@ generates (tasks, demos, models, videos, conversations) goes in `workspace/`, wh
 |---|---|
 | Scene | `scene.json`: objects, fixtures (bins, target pads), colours, spawn ranges. Claude can rebuild it from a photo. |
 | Teacher | `teacher.py` solves the task from exact object positions. It's reactive, so it can also say what the student should have done from any state. |
-| Demos | Successful teacher runs, saved as two camera images + joint state + action per step. Tasks with variables are recorded paired: each start state once per value (same scene, every colour), so only the instruction tells the demos apart. |
+| Demos | Successful teacher runs, saved as two camera images + joint state + action per step. Tasks with variables are recorded paired: each start state once per value (same scene, every colour), so only the instruction tells the demos apart. Before each grasp, the teacher for every other value is also simulated from that exact state, so the student learns that the instruction decides the next moves at every step. |
 | Train | ACT maps images + joints + the instruction (one token per word) to a chunk of future actions. |
 | Evaluate | 30 fixed held-out start states; every failure gets a reason (missed, dropped, released outside the bin…). |
 | Diagnose | Same start state × every instruction: does the student go for the named object? And open-loop action error on training vs unseen start states, to spot memorising. |
